@@ -44,3 +44,4 @@ try {
 } catch (error) {
   out.textContent = JSON.stringify({ error: String(error?.stack ?? error) });
 }
+await fetch("/result", { method: "POST", body: out.textContent });

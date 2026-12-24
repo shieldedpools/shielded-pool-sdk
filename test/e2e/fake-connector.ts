@@ -1,5 +1,5 @@
 import type { ConnectedAPI, KeyMaterialProvider } from "@midnightntwrk/dapp-connector-api";
-import * as ledger from "@midnightntwrk/ledger-v9";
+import * as ledger from "@midnightntwrk/ledger-v10";
 import { WalletTransaction } from "@midnightntwrk/wallet-sdk-abstractions";
 import {
   MidnightBech32m,
@@ -21,7 +21,7 @@ import { settledState, syncedState, unwrapFinalized, type Wallet } from "../supp
 
 type Recipe = Parameters<Wallet["facade"]["signRecipe"]>[0];
 
-const V9 = DefaultForkSchedule.v9;
+const V10 = DefaultForkSchedule.v10;
 const TX_TTL_MS = 30 * 60 * 1000;
 
 const ttl = () => new Date(Date.now() + TX_TTL_MS);
@@ -104,7 +104,7 @@ export function fakeConnector(wallet: Wallet, network: Network): ConnectedAPI {
         hex.decode(tx),
       );
       return seal(
-        await wallet.facade.balanceUnboundTransaction(WalletTransaction.adopt("Unbound", unsealed, V9), {
+        await wallet.facade.balanceUnboundTransaction(WalletTransaction.adopt("Unbound", unsealed, V10), {
           ttl: ttl(),
         }),
       );
@@ -125,7 +125,7 @@ export function fakeConnector(wallet: Wallet, network: Network): ConnectedAPI {
     },
     submitTransaction: async (tx) => {
       const sealed = ledger.Transaction.deserialize("signature", "proof", "binding", hex.decode(tx));
-      await wallet.facade.submitTransaction(WalletTransaction.adopt("Finalized", sealed, V9));
+      await wallet.facade.submitTransaction(WalletTransaction.adopt("Finalized", sealed, V10));
     },
   };
   return connector as ConnectedAPI;

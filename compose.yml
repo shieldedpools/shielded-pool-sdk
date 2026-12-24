@@ -6,7 +6,7 @@ name: shielded-pool
 
 services:
   node:
-    image: midnightntwrk/midnight-node:2.1.0-rc.4@sha256:9040c346c27f569b72dfbbad9420cf38fc7cc6a13b38adf814a925bbe9311678
+    image: midnightntwrk/midnight-node:3.0.0-beta.1@sha256:966c8171a4895e248c6f21774229a273e42bf0818dc7d6393adff526d2de9aa4
     ports:
       - "127.0.0.1:9944:9944"
     environment:
@@ -20,6 +20,8 @@ services:
       - --rpc-external
       - --rpc-cors=all
       - --rpc-methods=unsafe
+      # The indexer reads past blocks' state, which only an archive node keeps.
+      - --state-pruning=archive
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:9944/health"]
       interval: 5s
@@ -27,7 +29,7 @@ services:
       retries: 30
 
   indexer:
-    image: ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-68702121@sha256:211936e4af678beb63de6590c1c99407decdf82ba0291a83aa9bd7ea471e940f
+    image: midnightntwrk/midnight-indexer:4.5.0-rc.0@sha256:8b41a233f35a8c25d63c61bae05537a904dc62b4988be6e5b616fdea945b0a24
     ports:
       - "127.0.0.1:8088:8088"
     environment:
@@ -44,7 +46,7 @@ services:
         condition: service_healthy
 
   proof-server:
-    image: midnightntwrk/proof-server:9.0.0-rc.9@sha256:16185d8412fe13292f14d0ef7e609d8ab24899c113c9f9629bdc424355db38ae
+    image: midnightntwrk/proof-server:10.0.0-rc.1@sha256:81e735f92ab309516109e02d140a2e3176931715a9f40b006ff3ae4813432a67
     ports:
       - "127.0.0.1:6300:6300"
     environment:

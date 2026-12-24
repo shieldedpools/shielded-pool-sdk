@@ -9,11 +9,11 @@ import * as path from "node:path";
 import { before, describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { CompiledContract, type Contract as CompactContract } from "@midnight-ntwrk/compact-js";
-import { deployContract, type Ledger9ContractProviders, submitTx } from "@midnight-ntwrk/midnight-js-contracts";
-import { NodeZkConfigProvider } from "@midnight-ntwrk/midnight-js-node-zk-config-provider";
-import { LedgerTransaction, SucceedEntirely } from "@midnight-ntwrk/midnight-js-types";
-import * as ledger from "@midnightntwrk/ledger-v9";
+import { CompiledContract, type Contract as CompactContract } from "@midnightntwrk/compact-js";
+import { deployContract, type Ledger10ContractProviders, submitTx } from "@midnightntwrk/midnight-js-contracts";
+import { NodeZkConfigProvider } from "@midnightntwrk/midnight-js-node-zk-config-provider";
+import { LedgerTransaction, SucceedEntirely } from "@midnightntwrk/midnight-js-types";
+import * as ledger from "@midnightntwrk/ledger-v10";
 import { WalletTransaction } from "@midnightntwrk/wallet-sdk-abstractions";
 import { MidnightBech32m } from "@midnightntwrk/wallet-sdk-address-format";
 import { DefaultForkSchedule } from "@midnightntwrk/wallet-sdk-facade";
@@ -53,13 +53,13 @@ const MINTER_DIR = path.resolve(import.meta.dirname, "managed/minter");
 interface Actor {
   wallet: Wallet;
   /** What a user acts through. */
-  providers: Ledger9ContractProviders;
+  providers: Ledger10ContractProviders;
   /** A connected wallet never deploys, so this is always the Node path. */
-  deployer: Ledger9ContractProviders;
+  deployer: Ledger10ContractProviders;
   shielded: string;
 }
 
-function userProviders(wallet: Wallet, dir: string): Promise<Ledger9ContractProviders> {
+function userProviders(wallet: Wallet, dir: string): Promise<Ledger10ContractProviders> {
   if (!VIA_CONNECTOR) return createProviders(wallet, network, ZK_DIR, dir);
   const zkConfig = new NodeZkConfigProvider<string>(ZK_DIR);
   return connectorProviders(fakeConnector(wallet, network), zkConfig);
@@ -265,12 +265,11 @@ describe("Shielded pool on a local chain", { concurrency: false }, () => {
     const inputForCoin = async () => {
       for (let i = 0; i < 60; i++) {
         const states = await providers.publicDataProvider.queryZSwapAndContractState(contract);
-        const zswapChainState = states!.zswapChainState.deserialize({ v9: ledger.ZswapChainState });
+        const zswapChainState = states!.zswapChainState.deserialize({ v10: ledger.ZswapChainState });
         try {
-          const qualified = { ...coin, mt_index: index };
-          return ledger.ZswapInput.newContractOwned(qualified, 0, contract, zswapChainState);
+          return ledger.ZswapInput.newContractOwned(coin, 0, contract, zswapChainState, index);
         } catch (error) {
-          if (!/invalid index/.test(reason(error))) throw error;
+          if (!/not in the coin commitment tree/.test(reason(error))) throw error;
         }
         await delay(1_000);
       }
@@ -287,11 +286,11 @@ describe("Shielded pool on a local chain", { concurrency: false }, () => {
       const offer = ledger.ZswapOffer.fromInput(input, color(NIGHT), amount).merge(
         ledger.ZswapOffer.fromOutput(output, color(NIGHT), amount),
       );
-      const v9 = DefaultForkSchedule.v9;
+      const v10 = DefaultForkSchedule.v10;
       const parts = ledger.Transaction.fromParts(network.id, offer);
-      const proven = await wallet.facade.finalizeTransaction(WalletTransaction.adopt("Unproven", parts, v9));
+      const proven = await wallet.facade.finalizeTransaction(WalletTransaction.adopt("Unproven", parts, v10));
       const recipe = await wallet.facade.balanceFinalizedTransaction(
-        WalletTransaction.adopt("Finalized", unwrapFinalized(proven), v9),
+        WalletTransaction.adopt("Finalized", unwrapFinalized(proven), v10),
         { ttl: new Date(Date.now() + 1_800_000), tokenKindsToBalance: ["dust"] },
       );
       const signed = await wallet.facade.signRecipe(recipe, (payload) =>
@@ -310,17 +309,17 @@ describe("Shielded pool on a local chain", { concurrency: false }, () => {
     assert.deepEqual(authority, { committee: [], threshold: 1, counter: 0n });
     assert.ok(isImmutable(authority));
 
-    // Compact 0.36.0 keys are stored as operation version v4. Removing a version the contract
+    // Compact 0.38.0 keys for ledger 10 are stored as operation version v5. Removing a version the contract
     // doesn't have fails even when signed, which would make the control below meaningless.
     const removeUnshield = (address: string, key?: ledger.SigningKey) => {
-      const remove = new ledger.VerifierKeyRemove("unshield", new ledger.ContractOperationVersion("v4"));
+      const remove = new ledger.VerifierKeyRemove("unshield", new ledger.ContractOperationVersion("v5"));
       const unsigned = new ledger.MaintenanceUpdate(address, [remove], 0n);
       const update = key
         ? unsigned.addSignature(0n, ledger.signData(key, unsigned.dataToSign))
         : unsigned;
       const intent = ledger.Intent.new(new Date(Date.now() + 120_000)).addMaintenanceUpdate(update);
       const tx = ledger.Transaction.fromParts(network.id, undefined, undefined, intent);
-      return submitTx(alice.deployer, { unprovenTx: LedgerTransaction.seal("v9", "Unproven", tx) });
+      return submitTx(alice.deployer, { unprovenTx: LedgerTransaction.seal("v10", "Unproven", tx) });
     };
     await rejected(removeUnshield(contract), /submit/i);
     await rejected(removeUnshield(contract, ledger.sampleSigningKey()), /submit/i);

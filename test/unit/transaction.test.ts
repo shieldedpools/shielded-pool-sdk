@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  type Ledger9ContractProviders,
+  type Ledger10ContractProviders,
   ProviderFailedError,
   TxFailedError,
-} from "@midnight-ntwrk/midnight-js-contracts";
-import type { FinalizedTxRead } from "@midnight-ntwrk/midnight-js-types";
+} from "@midnightntwrk/midnight-js-contracts";
+import type { FinalizedTxRead } from "@midnightntwrk/midnight-js-types";
 
 import { ShieldedPoolError, type Step, track } from "../../src/transaction.ts";
 
@@ -22,19 +22,19 @@ function fakeProviders(steps: { prove?: Behaviour; balance?: Behaviour; submit?:
   const providers = {
     config: { networkId: "undeployed", ttlSeconds: 60 },
     proofProvider: {
-      supportedEras: ["v9"],
+      supportedEras: ["v10"],
       proveTx: () => (called.push("prove"), (steps.prove ?? succeed)()),
     },
     walletProvider: {
-      supportedEras: ["v9"],
+      supportedEras: ["v10"],
       getCoinPublicKey: () => "coin",
       balanceTx: () => (called.push("balance"), (steps.balance ?? succeed)()),
     },
     midnightProvider: {
-      supportedEras: ["v9"],
+      supportedEras: ["v10"],
       submitTx: () => (called.push("submit"), (steps.submit ?? (async () => "tx-1"))()),
     },
-  } as unknown as Ledger9ContractProviders;
+  } as unknown as Ledger10ContractProviders;
   return { providers, called };
 }
 
@@ -42,7 +42,7 @@ function fakeProviders(steps: { prove?: Behaviour; balance?: Behaviour; submit?:
  * Acts as midnight-js does for a call: prove, balance, submit, then wait for the network. It
  * rethrows a provider's failure as ProviderFailedError, which redacts the original.
  */
-async function asMidnightJs(providers: Ledger9ContractProviders, afterSubmit: Behaviour = succeed) {
+async function asMidnightJs(providers: Ledger10ContractProviders, afterSubmit: Behaviour = succeed) {
   const step = async <T,>(method: "proveTx" | "balanceTx" | "submitTx", run: () => Promise<T>) => {
     try {
       return await run();
@@ -63,7 +63,7 @@ const failedOnChain = (status: "FailEntirely" | "FailFallible") =>
   new TxFailedError(
     "call",
     {
-      era: "v9",
+      era: "v10",
       status,
       txId: "tx-1",
       identifiers: ["tx-1"],
@@ -97,7 +97,7 @@ describe("transaction steps", () => {
   it("leaves the rest of each provider as it was", async () => {
     const { providers } = fakeProviders();
     await track(providers, {}, async (observed) => {
-      assert.deepEqual(observed.walletProvider.supportedEras, ["v9"]);
+      assert.deepEqual(observed.walletProvider.supportedEras, ["v10"]);
       assert.equal(observed.walletProvider.getCoinPublicKey(), "coin");
       assert.equal(observed.config, providers.config);
     });

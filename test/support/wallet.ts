@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import * as Rx from "rxjs";
 import { WebSocket } from "ws";
 
-import * as ledger from "@midnightntwrk/ledger-v9";
+import * as ledger from "@midnightntwrk/ledger-v10";
 import {
   NoOpTransactionHistoryStorage,
   ProtocolVersion,
@@ -27,8 +27,8 @@ const SETTLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 type FinalizedTransaction = ledger.Transaction<ledger.SignatureEnabled, ledger.Proof, ledger.Binding>;
 
-const V9 = DefaultForkSchedule.v9;
-const V9_EPOCH = ProtocolVersion.epochOf(V9, V9);
+const V10 = DefaultForkSchedule.v10;
+const V10_EPOCH = ProtocolVersion.epochIn(V10, DefaultForkSchedule);
 
 function configureNodeNetworking() {
   // @ts-expect-error the wallet syncs over GraphQL subscriptions, which need a global WebSocket
@@ -127,7 +127,7 @@ export function settledState(wallet: Pick<Wallet, "facade">): Promise<WalletStat
 export function unwrapFinalized(
   handle: Parameters<typeof WalletTransaction.unwrapWithin>[0],
 ): FinalizedTransaction {
-  const unwrapped = WalletTransaction.unwrapWithin<FinalizedTransaction>(handle, V9_EPOCH);
+  const unwrapped = WalletTransaction.unwrapWithin<FinalizedTransaction>(handle, V10_EPOCH);
   if (unwrapped._tag === "Left") throw unwrapped.left;
   return unwrapped.right;
 }

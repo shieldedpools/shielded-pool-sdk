@@ -1,13 +1,12 @@
 // Bundles the built SDK the way an application would and runs it in Chromium.
 // Needs CHROME_BIN: npm run test:browser
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { promisify } from "node:util";
 
 import { build, type Plugin, preview } from "vite";
 import wasmPlugin from "vite-plugin-wasm";
@@ -47,27 +46,59 @@ const config = {
   build: { outDir, target: "esnext", chunkSizeWarningLimit: 100_000 },
 };
 await build(config);
-const server = await preview({ ...config, preview: { host: "127.0.0.1", port: 0 } });
+// The page posts its result here. Chrome's virtual time doesn't wait for WebAssembly to compile, so
+// --virtual-time-budget can run out before the SDK has loaded.
+let report!: (body: string) => void;
+let giveUp!: (reason: Error) => void;
+const result = new Promise<string>((resolve, reject) => {
+  report = resolve;
+  giveUp = reject;
+});
+const receiver: Plugin = {
+  name: "result",
+  configurePreviewServer: ({ middlewares }) => {
+    middlewares.use("/result", (request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        response.end();
+        report(Buffer.concat(chunks).toString("utf8"));
+      });
+    });
+  },
+};
+const server = await preview({
+  ...config,
+  plugins: [...config.plugins, receiver],
+  preview: { host: "127.0.0.1", port: 0 },
+});
 const { port } = server.httpServer.address() as AddressInfo;
 
-const { stdout } = await promisify(execFile)(
+const browser = spawn(
   chrome,
   [
     "--headless=new",
     "--no-sandbox",
     "--disable-gpu",
     "--disable-dev-shm-usage",
-    "--virtual-time-budget=60000",
-    "--dump-dom",
+    `--user-data-dir=${path.join(work, "profile")}`,
     `http://127.0.0.1:${port}/`,
   ],
-  { maxBuffer: 16 * 1024 * 1024, timeout: 120_000 },
+  { stdio: "ignore" },
 );
-await server.close();
-fs.rmSync(work, { recursive: true, force: true });
-
-const body = /<pre id="out">(.*?)<\/pre>/s.exec(stdout)?.[1] ?? "{}";
-const page = JSON.parse(body.replaceAll("&quot;", '"').replaceAll("&amp;", "&")) as Record<string, unknown>;
+const exited = new Promise((resolve) => browser.once("close", resolve));
+browser.once("error", giveUp);
+browser.once("exit", (code) => giveUp(new Error(`Chromium exited with ${code} before the page reported`)));
+const timer = setTimeout(() => giveUp(new Error("The page never reported its result")), 120_000);
+let page: Record<string, unknown>;
+try {
+  page = JSON.parse(await result) as Record<string, unknown>;
+} finally {
+  clearTimeout(timer);
+  if (browser.pid !== undefined && browser.kill()) await exited;
+  await server.close();
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
 
 assert.equal(page.error, undefined, String(page.error));
 assert.match(String(page.color), /^[0-9a-f]{64}$/);

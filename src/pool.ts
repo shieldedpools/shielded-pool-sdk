@@ -1,20 +1,20 @@
-import { CompiledContract, type Contract as CompactContract } from "@midnight-ntwrk/compact-js";
+import { CompiledContract, type Contract as CompactContract } from "@midnightntwrk/compact-js";
 import {
   createCallTxOptions,
   findDeployedContract,
   getUnshieldedBalances,
-  type Ledger9ContractProviders,
+  type Ledger10ContractProviders,
   submitCallTx,
-} from "@midnight-ntwrk/midnight-js-contracts";
+} from "@midnightntwrk/midnight-js-contracts";
 import {
   ContractState,
   createShieldedCoinInfo,
   encodeShieldedCoinInfo,
   nativeToken,
   rawTokenType,
-} from "@midnightntwrk/ledger-v9";
-import { FetchZkConfigProvider } from "@midnight-ntwrk/midnight-js-fetch-zk-config-provider";
-import type { ZKConfigProvider } from "@midnight-ntwrk/midnight-js-types";
+} from "@midnightntwrk/ledger-v10";
+import { FetchZkConfigProvider } from "@midnightntwrk/midnight-js-fetch-zk-config-provider";
+import type { ZKConfigProvider } from "@midnightntwrk/midnight-js-types";
 import { type Circuits, Contract } from "@shieldedpools/contracts";
 import { hex } from "@scure/base";
 
@@ -39,7 +39,7 @@ export const PRIVATE_STATE_ID = "shielded-pool";
 // SHA-256 of the contract's compiler/contract-manifest.json, which lists every key and ZKIR file
 // by hash. Pinning it here means whoever serves those files can't swap them, even with a matching
 // manifest. A unit test fails if this drifts from the contracts package this SDK is locked to.
-const CONTRACT_MANIFEST_SHA256 = "371ded4d7ee8ea8ac1e73fe4e92dd03c96e201f3b0177c4e3dce4a372babc659";
+const CONTRACT_MANIFEST_SHA256 = "c5903d8e9994db88eaf0cfcd50d11baac77c8ff44d00e543cba9e41179ff87de";
 
 /**
  * Keys and ZKIR for `connectorProviders`, fetched from `baseUrl`, an absolute URL. It has to serve
@@ -64,8 +64,10 @@ type CircuitArgs<K extends keyof Circuits<unknown>> =
   Parameters<Circuits<unknown>[K]> extends [unknown, ...infer Args] ? Args : never;
 type CallResult = { public: { txId: string } };
 
-// The contract takes amounts as a `Uint<64>`.
-const MAX_AMOUNT = 2n ** 64n - 1n;
+// The contract mints a `Uint<64>`. It takes back a coin of up to a `Uint<128>`, but the ledger balances
+// a transaction in signed 128-bit integers, so that is what limits an unshield.
+const MAX_SHIELD = 2n ** 64n - 1n;
+const MAX_UNSHIELD = 2n ** 127n - 1n;
 
 const refuse = (message: string): never => {
   throw new ShieldedPoolError(message, "failed");
@@ -78,9 +80,9 @@ function checkToken(token: string): void {
   }
 }
 
-function checkAmount(amount: bigint): void {
-  if (typeof amount !== "bigint" || amount < 1n || amount > MAX_AMOUNT) {
-    refuse(`The amount has to be a bigint from 1 to ${MAX_AMOUNT} units`);
+function checkAmount(amount: bigint, max: bigint): void {
+  if (typeof amount !== "bigint" || amount < 1n || amount > max) {
+    refuse(`The amount has to be a bigint from 1 to ${max} units`);
   }
 }
 
@@ -131,7 +133,7 @@ export function wrappedColor(contractAddress: string, token: string): string {
  * key, which midnight-js needs to encrypt the coin to them.
  */
 export async function attach(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   contractAddress: string,
   encryptionKeys?: ReadonlyMap<string, string>,
 ): Promise<WrapperCircuits> {
@@ -176,14 +178,14 @@ export interface ShieldOptions extends CallOptions {
  * includes a `recipient` that isn't a shielded address on the connected network.
  */
 export async function shield(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   contractAddress: string,
   token: string,
   amount: bigint,
   options: ShieldOptions = {},
 ): Promise<string> {
   checkToken(token);
-  checkAmount(amount);
+  checkAmount(amount, MAX_SHIELD);
   const to =
     options.recipient === undefined ? undefined : checkShieldedRecipient(options.recipient, providers.config.networkId);
   return track(providers, options, async (observed) => {
@@ -214,7 +216,7 @@ export async function shield(
  * as `failed` before anything is sent.
  */
 export async function unshield(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   contractAddress: string,
   token: string,
   amount: bigint,
@@ -222,7 +224,7 @@ export async function unshield(
   options: CallOptions = {},
 ): Promise<string> {
   checkToken(token);
-  checkAmount(amount);
+  checkAmount(amount, MAX_UNSHIELD);
   checkRecipient(recipient);
   return track(providers, options, async (observed) => {
     const contract = await attach(observed, contractAddress);
@@ -241,12 +243,12 @@ export interface Authority {
 
 /** Who can replace this contract's circuits, and with them take everything it holds. */
 export async function maintenanceAuthority(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   contractAddress: string,
 ): Promise<Authority> {
   const read = await providers.publicDataProvider.queryContractState(contractAddress);
-  if (read?.contractState.era !== "v9") throw new Error(`No ledger 9 contract at ${contractAddress}`);
-  const state = read.contractState.deserialize({ v9: ContractState });
+  if (read?.contractState.era !== "v10") throw new Error(`No ledger 10 contract at ${contractAddress}`);
+  const state = read.contractState.deserialize({ v10: ContractState });
   const { committee, threshold, counter } = state.maintenanceAuthority;
   return { committee: committee.map((key) => key.value), threshold, counter };
 }
@@ -270,7 +272,7 @@ export type Immutability =
  * answer is `unreadable`, and `shield` treats that the same as `changeable`.
  */
 export async function immutability(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   contractAddress: string,
 ): Promise<Immutability> {
   try {
@@ -291,7 +293,7 @@ function whyNot(status: Immutability): string {
 
 /** The `token` backing its wrapped token, read from the contract's public balance. */
 export async function locked(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   contractAddress: string,
   token: string,
 ): Promise<bigint> {

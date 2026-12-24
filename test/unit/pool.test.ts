@@ -8,7 +8,7 @@ import {
   createCircuitContext,
   createConstructorContext,
   sampleContractAddress,
-} from "@midnight-ntwrk/compact-runtime";
+} from "@midnightntwrk/compact-runtime-v2";
 import { Contract } from "@shieldedpools/contracts";
 import {
   MidnightBech32m,
@@ -18,9 +18,9 @@ import {
   UnshieldedAddress,
 } from "@midnightntwrk/wallet-sdk-address-format";
 
-import type { Ledger9ContractProviders } from "@midnight-ntwrk/midnight-js-contracts";
-import { SerializedContractState } from "@midnight-ntwrk/midnight-js-types";
-import * as ledger from "@midnightntwrk/ledger-v9";
+import type { Ledger10ContractProviders } from "@midnightntwrk/midnight-js-contracts";
+import { SerializedContractState } from "@midnightntwrk/midnight-js-types";
+import * as ledger from "@midnightntwrk/ledger-v10";
 
 import { ZK_DIR } from "../support/config.ts";
 import {
@@ -104,6 +104,22 @@ describe("recipients", () => {
     assert.deepEqual(to, { tag: "user", address: someone.toString("hex") });
   });
 
+  // The coin is encoded as unshield encodes it, so this covers the ledger's encoding and the circuit.
+  it("has a circuit that releases more than one shield can mint, up to the largest Uint<128>", async () => {
+    const color = wrappedColor(poolAddress, token.toString("hex"));
+    for (const amount of [2n ** 64n - 1n, 2n ** 64n, 2n ** 128n - 1n]) {
+      const coin = ledger.encodeShieldedCoinInfo(ledger.createShieldedCoinInfo(color, amount));
+      const { context } = await circuits.circuits.unshield(
+        circuitContext("unshield"),
+        token,
+        coin,
+        unshieldToPerson(randomBytes(32)),
+      );
+      const released = [...context.callContext.currentQueryContext.effects.claimedUnshieldedSpends.values()];
+      assert.deepEqual(released, [amount]);
+    }
+  });
+
   it("leaves the side not taken as zeros, which is all the runtime accepts", () => {
     const zeros = new Uint8Array(32);
     assert.deepEqual(shieldToPerson(randomBytes(32)).right.bytes, zeros);
@@ -120,7 +136,7 @@ describe("arguments", () => {
       if (name === "config") return { networkId: "undeployed" };
       throw new Error(TOUCHED);
     },
-  }) as Ledger9ContractProviders;
+  }) as Ledger10ContractProviders;
   const [contract, token, recipient] = [hex(), hex(), randomBytes(32)];
   const shieldedAddress = (coin: Uint8Array, encryption: Uint8Array, networkId = "undeployed") =>
     MidnightBech32m.encode(
@@ -142,17 +158,44 @@ describe("arguments", () => {
   const passed = (call: Promise<unknown>) => assert.rejects(call, new RegExp(TOUCHED));
 
   it("refuses an amount the contract can't take, before reaching the network", async () => {
-    for (const amount of [0n, -1n, 2n ** 64n, 5 as unknown as bigint]) {
+    for (const amount of [0n, -1n, 2n ** 64n, 2n ** 128n, 5 as unknown as bigint]) {
       await refused(shield(providers, contract, token, amount), /amount/);
+    }
+    for (const amount of [0n, -1n, 2n ** 127n, 2n ** 128n - 1n, 5 as unknown as bigint]) {
       await refused(unshield(providers, contract, token, amount, recipient), /amount/);
     }
   });
 
-  it("takes any amount from 1 to the largest Uint<64>", async () => {
+  it("shields up to the largest Uint<64>, and unshields up to what the ledger can balance", async () => {
     for (const amount of [1n, 2n ** 64n - 1n]) {
       await passed(shield(providers, contract, token, amount));
+    }
+    for (const amount of [1n, 2n ** 64n - 1n, 2n ** 64n, 2n ** 127n - 1n]) {
       await passed(unshield(providers, contract, token, amount, recipient));
     }
+  });
+
+  // Why unshield stops short of the circuit's Uint<128>. The ledger caps a larger shielded deficit
+  // without a word, so the wallet would fund too little, and throws on a larger unshielded one.
+  it("stops unshield at the largest amount the ledger balances exactly", () => {
+    const shielded = (amount: bigint) => {
+      const coin = ledger.createShieldedCoinInfo(token, amount);
+      const output = ledger.ZswapOutput.newContractOwned(coin, 0, contract);
+      const offer = ledger.ZswapOffer.fromOutput(output, token, amount);
+      return [...ledger.Transaction.fromParts("undeployed", offer).imbalances(0).values()];
+    };
+    const unshielded = (amount: bigint) => {
+      const intent = ledger.Intent.new(new Date(Date.now() + 60_000));
+      const output = { value: amount, owner: recipient.toString("hex"), type: token };
+      intent.guaranteedUnshieldedOffer = ledger.UnshieldedOffer.new([], [output], []);
+      const tx = ledger.Transaction.fromParts("undeployed", undefined, undefined, intent);
+      return [...tx.imbalances(0).values()];
+    };
+    const max = 2n ** 127n - 1n;
+    assert.deepEqual(shielded(max), [-max]);
+    assert.deepEqual(unshielded(max), [-max]);
+    assert.notDeepEqual(shielded(max + 1n), [-(max + 1n)]);
+    assert.throws(() => unshielded(max + 1n), /i128/);
   });
 
   it("refuses a token that isn't a colour", async () => {
@@ -209,10 +252,10 @@ describe("immutability", () => {
   const readOf = (committee: number, threshold: number) => {
     const state = new ledger.ContractState();
     state.maintenanceAuthority = new ledger.ContractMaintenanceAuthority(keys(committee), threshold, 0n);
-    return { protocolVersion: 0, contractState: SerializedContractState.fromBytes("v9", state.serialize()) };
+    return { protocolVersion: 0, contractState: SerializedContractState.fromBytes("v10", state.serialize()) };
   };
   const reading = (read: () => Promise<unknown>) =>
-    ({ publicDataProvider: { queryContractState: read } }) as unknown as Ledger9ContractProviders;
+    ({ publicDataProvider: { queryContractState: read } }) as unknown as Ledger10ContractProviders;
   const contract = hex();
 
   it("calls a contract immutable when no committee can meet its threshold", async () => {
@@ -231,6 +274,7 @@ describe("immutability", () => {
     const answers = [
       async () => null,
       async () => ({ protocolVersion: 0, contractState: { era: "v8" } }),
+      async () => ({ protocolVersion: 0, contractState: { era: "v9" } }),
       async () => {
         throw new Error("the indexer went away");
       },
@@ -257,14 +301,14 @@ describe("the immutability gate", () => {
       proofProvider: { proveTx: past },
       walletProvider: { balanceTx: past },
       midnightProvider: { submitTx: past },
-    } as unknown as Ledger9ContractProviders;
+    } as unknown as Ledger10ContractProviders;
     return providers;
   };
   const authority = (committee: number, threshold: number) => async () => {
     const state = new ledger.ContractState();
     const keys = Array.from({ length: committee }, () => ledger.signatureVerifyingKey(ledger.sampleSigningKey()));
     state.maintenanceAuthority = new ledger.ContractMaintenanceAuthority(keys, threshold, 0n);
-    return { protocolVersion: 0, contractState: SerializedContractState.fromBytes("v9", state.serialize()) };
+    return { protocolVersion: 0, contractState: SerializedContractState.fromBytes("v10", state.serialize()) };
   };
 
   const refusal = async (call: Promise<unknown>, reason: RegExp) => {

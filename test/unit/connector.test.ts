@@ -9,7 +9,7 @@ import {
   ShieldedCoinPublicKey,
   ShieldedEncryptionPublicKey,
 } from "@midnightntwrk/wallet-sdk-address-format";
-import { NodeZkConfigProvider } from "@midnight-ntwrk/midnight-js-node-zk-config-provider";
+import { NodeZkConfigProvider } from "@midnightntwrk/midnight-js-node-zk-config-provider";
 
 import { connectorProviders } from "../../src/connector.ts";
 import { ZK_DIR } from "../support/config.ts";

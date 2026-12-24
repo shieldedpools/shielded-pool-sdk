@@ -1,15 +1,15 @@
 import type { ConnectedAPI } from "@midnightntwrk/dapp-connector-api";
-import * as ledger from "@midnightntwrk/ledger-v9";
-import type { Ledger9ContractProviders } from "@midnight-ntwrk/midnight-js-contracts";
-import { dappConnectorProofProvider } from "@midnight-ntwrk/midnight-js-dapp-connector-proof-provider";
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
+import * as ledger from "@midnightntwrk/ledger-v10";
+import type { Ledger10ContractProviders } from "@midnightntwrk/midnight-js-contracts";
+import { dappConnectorProofProvider } from "@midnightntwrk/midnight-js-dapp-connector-proof-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
 import {
   type ContractPrivateStates,
-  createLedger9MidnightProvider,
-  createLedger9WalletProvider,
+  createLedger10MidnightProvider,
+  createLedger10WalletProvider,
   type PrivateStateProvider,
   type ZKConfigProvider,
-} from "@midnight-ntwrk/midnight-js-types";
+} from "@midnightntwrk/midnight-js-types";
 import { hex } from "@scure/base";
 
 import { parseShieldedAddress } from "./address.ts";
@@ -76,7 +76,7 @@ function emptyPrivateState(): PrivateStateProvider {
 export async function connectorProviders(
   connected: ConnectedAPI,
   zkConfigProvider: ZKConfigProvider<string>,
-): Promise<Ledger9ContractProviders> {
+): Promise<Ledger10ContractProviders> {
   const { indexerUri, indexerWsUri, networkId } = await connected.getConfiguration();
   // The connector gives its public keys in Bech32m and midnight-js wants hex.
   const { shieldedAddress } = await connected.getShieldedAddresses();
@@ -88,9 +88,9 @@ export async function connectorProviders(
     privateStateProvider: emptyPrivateState(),
     publicDataProvider: indexerPublicDataProvider({ queryURL: indexerUri, subscriptionURL: indexerWsUri }),
     zkConfigProvider,
-    proofProvider: await dappConnectorProofProvider(connected, zkConfigProvider, costModel),
-    // midnight-js checks that the wallet's answer is a balanced ledger 9 transaction.
-    walletProvider: createLedger9WalletProvider({
+    proofProvider: await dappConnectorProofProvider(connected, zkConfigProvider, { v10: costModel }),
+    // midnight-js checks that the wallet's answer is a balanced ledger 10 transaction.
+    walletProvider: createLedger10WalletProvider({
       getCoinPublicKey: () => keys.coinPublicKey,
       getEncryptionPublicKey: () => keys.encryptionPublicKey,
       balanceTx: async (tx) => {
@@ -98,8 +98,8 @@ export async function connectorProviders(
         return hex.decode(balanced.tx);
       },
     }),
-    midnightProvider: createLedger9MidnightProvider((tx) =>
-      submit(connected, tx.deserialize({ v9: ledger.Transaction })),
+    midnightProvider: createLedger10MidnightProvider((tx) =>
+      submit(connected, tx.deserialize({ v10: ledger.Transaction })),
     ),
   };
 }

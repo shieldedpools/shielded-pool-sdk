@@ -74,7 +74,7 @@ describe("public API", () => {
   });
 
   it("keeps everything that needs Node out of what it publishes", () => {
-    const nodeOnly = /^(node:|ws$|rxjs$|@midnightntwrk\/wallet-sdk-|@midnight-ntwrk\/midnight-js-(level|node-zk|http-client))/;
+    const nodeOnly = /^(node:|ws$|rxjs$|@midnightntwrk\/wallet-sdk-|@midnightntwrk\/midnight-js-(level|node-zk|http-client))/;
     const seen = new Set<string>();
     const visit = (file: string) => {
       if (seen.has(file)) return;

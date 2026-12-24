@@ -1,5 +1,5 @@
-import { type Ledger9ContractProviders, TxFailedError } from "@midnight-ntwrk/midnight-js-contracts";
-import { FailEntirely } from "@midnight-ntwrk/midnight-js-types";
+import { type Ledger10ContractProviders, TxFailedError } from "@midnightntwrk/midnight-js-contracts";
+import { FailEntirely } from "@midnightntwrk/midnight-js-types";
 
 // midnight-js hides a transaction's steps, and redacts a provider's own error before it rethrows.
 // So a call watches its providers: that's how it reports each step, keeps the wallet's error, and
@@ -108,10 +108,10 @@ function around<K extends string, T extends Record<K, Method>>(
 }
 
 function observe(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   { onStep, signal }: CallOptions,
   progress: Progress,
-): Ledger9ContractProviders {
+): Ledger10ContractProviders {
   const report = (step: Step, txId?: string) => {
     try {
       onStep?.(step, txId);
@@ -165,9 +165,9 @@ function observe(
  * {@link ShieldedPoolError} that says whether the transaction might have been sent.
  */
 export async function track<T>(
-  providers: Ledger9ContractProviders,
+  providers: Ledger10ContractProviders,
   options: CallOptions,
-  call: (providers: Ledger9ContractProviders) => Promise<T>,
+  call: (providers: Ledger10ContractProviders) => Promise<T>,
 ): Promise<T> {
   const progress: Progress = { handedOver: false, accepted: false };
   try {

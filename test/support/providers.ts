@@ -2,19 +2,19 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Ledger9ContractProviders } from "@midnight-ntwrk/midnight-js-contracts";
-import { httpClientProofProvider } from "@midnight-ntwrk/midnight-js-http-client-proof-provider";
-import { indexerPublicDataProvider } from "@midnight-ntwrk/midnight-js-indexer-public-data-provider";
-import { levelPrivateStateProvider } from "@midnight-ntwrk/midnight-js-level-private-state-provider";
+import type { Ledger10ContractProviders } from "@midnightntwrk/midnight-js-contracts";
+import { httpClientProofProvider } from "@midnightntwrk/midnight-js-http-client-proof-provider";
+import { indexerPublicDataProvider } from "@midnightntwrk/midnight-js-indexer-public-data-provider";
+import { levelPrivateStateProvider } from "@midnightntwrk/midnight-js-level-private-state-provider";
 import {
   NodeZkConfigProvider,
   nodeZkConfigRegistry,
-} from "@midnight-ntwrk/midnight-js-node-zk-config-provider";
+} from "@midnightntwrk/midnight-js-node-zk-config-provider";
 import {
-  createLedger9MidnightProvider,
-  createLedger9WalletProvider,
-} from "@midnight-ntwrk/midnight-js-types";
-import * as ledger from "@midnightntwrk/ledger-v9";
+  createLedger10MidnightProvider,
+  createLedger10WalletProvider,
+} from "@midnightntwrk/midnight-js-types";
+import * as ledger from "@midnightntwrk/ledger-v10";
 import { WalletTransaction } from "@midnightntwrk/wallet-sdk-abstractions";
 import { DefaultForkSchedule } from "@midnightntwrk/wallet-sdk-facade";
 
@@ -30,18 +30,18 @@ export async function createProviders(
   network: Network,
   zkDir: string,
   stateDir: string,
-): Promise<Ledger9ContractProviders> {
+): Promise<Ledger10ContractProviders> {
   const state = await syncedState(wallet);
 
   // midnight-js passes transactions as bytes, and the wallet decodes them with the same ledger.
-  const walletProvider = createLedger9WalletProvider({
+  const walletProvider = createLedger10WalletProvider({
     getCoinPublicKey: () => state.shielded.coinPublicKey.toHexString(),
     getEncryptionPublicKey: () => state.shielded.encryptionPublicKey.toHexString(),
     balanceTx: async (tx, ttl) => {
       const expires = ttl ?? new Date(Date.now() + TX_TTL_SECONDS * 1000);
       await settledState(wallet);
-      const unbound = tx.deserialize({ v9: ledger.Transaction });
-      const handle = WalletTransaction.adopt("Unbound", unbound, DefaultForkSchedule.v9);
+      const unbound = tx.deserialize({ v10: ledger.Transaction });
+      const handle = WalletTransaction.adopt("Unbound", unbound, DefaultForkSchedule.v10);
       await waitForFeeBudget(wallet, handle, expires);
       const recipe = await wallet.facade.balanceUnboundTransaction(handle, { ttl: expires });
       // `shield` spends the caller's NIGHT, so the balanced transaction needs their signature.
@@ -51,12 +51,12 @@ export async function createProviders(
       return unwrapFinalized(await wallet.facade.finalizeRecipe(signed));
     },
   });
-  const midnightProvider = createLedger9MidnightProvider((finalized) =>
+  const midnightProvider = createLedger10MidnightProvider((finalized) =>
     wallet.facade.submitTransaction(
       WalletTransaction.adopt(
         "Finalized",
-        finalized.deserialize({ v9: ledger.Transaction }),
-        DefaultForkSchedule.v9,
+        finalized.deserialize({ v10: ledger.Transaction }),
+        DefaultForkSchedule.v10,
       ),
     ),
   );

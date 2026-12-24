@@ -2,6 +2,8 @@
 
 A browser SDK for Shielded Pool, a 1:1 shielded wrapper for Midnight's unshielded tokens. A connected wallet owns keys, proving, balancing and submission. This SDK builds the contract calls and hands them to the wallet.
 
+This version needs a network and a wallet on ledger 10, and a contract deployed from `@shieldedpools/contracts` 0.4.0. No public network runs ledger 10 yet, so for now it only works on a local one.
+
 ## Usage
 
 ```sh
@@ -23,7 +25,7 @@ const txId = await shield(providers, contractAddress, NIGHT, 1_000_000n);
 
 `shield` refuses a contract that isn't known to be immutable, because whoever can change it can take everything it holds. `immutability` gives the answer it goes by: `immutable`, `changeable`, or `unreadable` when the authority can't be read, which `shield` treats as changeable. Pass `allowChangeable: true` only for a contract you control or are testing. `unshield` is never held back, so holders can always leave.
 
-`shield` and `unshield` check their arguments before anything reaches the network: a token is 64 hex characters, an amount runs from 1 to 2⁶⁴ − 1 units, and `unshield`'s recipient is 32 bytes and not the zero address, and `shield`'s is a shielded address on the connected network whose keys aren't zero. `parseUnshieldedAddress` refuses the zero address too.
+`shield` and `unshield` check their arguments before anything reaches the network: a token is 64 hex characters, an amount is at least 1 unit, and at most 2⁶⁴ − 1 for `shield` or 2¹²⁷ − 1 for `unshield`, `unshield`'s recipient is 32 bytes and not the zero address, and `shield`'s is a shielded address on the connected network whose keys aren't zero. `parseUnshieldedAddress` refuses the zero address too.
 
 Both pay people only. The contract can also pay another contract, but minting to one only works if that contract claims the coin in the same transaction, so a lone `shield` can't do it, and the SDK doesn't offer it.
 
